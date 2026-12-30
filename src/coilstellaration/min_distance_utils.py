@@ -22,10 +22,12 @@ from jaxtyping import Bool, Float, Int
 
 from coilstellaration import types
 
-# Relative slack on the lower bounds. It covers the rounding error of the
+# Minimum relative slack on the lower bounds. It covers the rounding error of the
 # bounding-sphere arithmetic (a few ulp of the coordinate scale); without it a
 # rounded-up bound could certify a pruned patch pair that in fact holds the minimum.
+# Narrower dtypes (such as float32) scale the slack with machine epsilon.
 _BOUND_RTOL = 1e-9
+_BOUND_EPS_FACTOR = 16.0
 
 
 class PrunedMinDistance(NamedTuple):
@@ -100,9 +102,8 @@ def pruned_min_distance(
     tgt_radius = jnp.max(_norm(tgt - tgt_center[..., None, :]), axis=-1)
 
     center_dist = _norm(src_center[:, :, None, :] - tgt_center[None, None, :, :])
-    slack = _BOUND_RTOL * (
-        center_dist + src_radius[:, :, None] + tgt_radius[None, None, :]
-    )
+    rtol = max(_BOUND_RTOL, _BOUND_EPS_FACTOR * float(jnp.finfo(center_dist.dtype).eps))
+    slack = rtol * (center_dist + src_radius[:, :, None] + tgt_radius[None, None, :])
     lower = center_dist - src_radius[:, :, None] - tgt_radius[None, None, :] - slack
     if allowed is not None:
         lower = jnp.where(jnp.asarray(allowed)[:, None, :], lower, jnp.inf)

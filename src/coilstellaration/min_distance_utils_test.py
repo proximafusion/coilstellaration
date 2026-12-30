@@ -160,3 +160,67 @@ def test_grid_patches_cover_every_point_once_up_to_padding() -> None:
     patches = min_distance_utils.grid_patches(7, 5, 3, 2)
     assert patches.shape == (3 * 3, 6)
     np.testing.assert_array_equal(np.unique(patches), np.arange(35))
+
+
+def test_float32_does_not_falsely_certify_pruned_closer_patch() -> None:
+    """In float32, lower-bound slack must exceed float32 ulp rounding error."""
+    src = jnp.asarray(
+        [
+            [
+                [-3.6036198, 1.1191709, 0.30058354],
+                [-3.7951353, 2.0086675, 1.4964807],
+            ]
+        ],
+        dtype=jnp.float32,
+    )
+    tgt = jnp.asarray(
+        [
+            [-4.071564, 3.2925477, 3.2226136],
+            [-4.071564, 3.2925477, 3.2226136],
+            [-4.071564, 3.2925477, 3.2226133],
+            [-4.65942, 6.022856, 6.8934183],
+        ],
+        dtype=jnp.float32,
+    )
+    src_patches = np.array([[0, 1]], dtype=np.int32)
+    tgt_patches = np.array([[0, 1], [2, 3]], dtype=np.int32)
+
+    result = min_distance_utils.pruned_min_distance(
+        src_pts=src,
+        src_patches=src_patches,
+        tgt_pts=tgt,
+        tgt_patches=tgt_patches,
+        allowed=None,
+        num_pairs=1,
+    )
+    brute = _brute_force(src, tgt)
+
+    assert result.min_distance.dtype == jnp.float32
+    certified = np.asarray(result.certified)
+    pruned = np.asarray(result.min_distance)
+    np.testing.assert_array_equal(pruned[certified], np.asarray(brute)[certified])
+    assert not bool(certified[0])
+
+
+def test_pruned_equals_brute_force_float32_coil_to_plasma(
+    coils: jax.Array,
+    plasma: jax.Array,
+    coil_segments: np.ndarray,
+    plasma_patches: np.ndarray,
+) -> None:
+    coils_f32 = coils.astype(jnp.float32)
+    plasma_f32 = plasma.astype(jnp.float32)
+    result = min_distance_utils.pruned_min_distance(
+        src_pts=coils_f32,
+        src_patches=coil_segments,
+        tgt_pts=plasma_f32,
+        tgt_patches=plasma_patches,
+        allowed=None,
+        num_pairs=64,
+    )
+    assert result.min_distance.dtype == jnp.float32
+    assert np.all(np.asarray(result.certified))
+    np.testing.assert_array_equal(
+        np.asarray(result.min_distance),
+        np.asarray(_brute_force(coils_f32, plasma_f32)),
+    )
